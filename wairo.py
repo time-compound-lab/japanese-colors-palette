@@ -194,8 +194,11 @@ def lab(hex_):
 
 
 def de2000(h1, h2):
-    L1, a1, b1 = lab(h1)
-    L2, a2, b2 = lab(h2)
+    return de2000_lab(lab(h1), lab(h2))
+
+
+def de2000_lab(p, q):
+    (L1, a1, b1), (L2, a2, b2) = p, q
     C = (math.hypot(a1, b1) + math.hypot(a2, b2)) / 2
     G = 0.5 * (1 - math.sqrt(C**7 / (C**7 + 25**7)))
     a1, a2 = a1 * (1 + G), a2 * (1 + G)
@@ -234,12 +237,42 @@ def floor1(x):
     return f"{math.floor(x * 10 + 1e-9) / 10:.1f}"
 
 
+def munsell_to_lab50(s):
+    """マンセル値 → 光源 D50 の L*a*b*（印刷と Photoshop の Lab）。画面の範囲に収めないので、鮮やかさを下げない"""
+    x, y, Y = munsell_to_xyY(s)
+    w = (0.96422, 1.0, 0.82521)
+    cs, cd, c = _mat(BRAD, WC), _mat(BRAD, w), _mat(BRAD, (x / y * Y, Y, (1 - x - y) / y * Y))
+    v = _mat(BRAD_I, [c[i] * cd[i] / cs[i] for i in range(3)])
+    f = [(t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116) for t in (v[i] / w[i] for i in range(3))]
+    return 116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])
+
+
+def _icc():
+    return os.environ.get("WAIRO_ICC", str(HERE.parent / "research/data/JapanColor2011Coated.icc"))
+
+
+def cmyk_munsell(s):
+    """マンセル値から、HEX を通さずに CMYK（%）へ。変換のしかたは cmyk() と同じ"""
+    from PIL import Image, ImageCms
+    L, a, b = munsell_to_lab50(s)
+    t = ImageCms.buildTransform(ImageCms.createProfile("LAB"), _icc(), "LAB", "CMYK", renderingIntent=1, flags=0x2000)
+    im = Image.new("LAB", (1, 1), (round(L * 2.55), round(a) + 128, round(b) + 128))
+    return tuple(round(v / 255 * 100) for v in ImageCms.applyTransform(im, t).getpixel((0, 0)))
+
+
+def print_gap(q, s):
+    """CMYK（%）q で刷った色の見当と、マンセル値 s の色との差（CIEDE2000）"""
+    from PIL import Image, ImageCms
+    t = ImageCms.buildTransform(_icc(), ImageCms.createProfile("LAB"), "CMYK", "LAB", renderingIntent=1, flags=0x2000)
+    L, a, b = ImageCms.applyTransform(Image.new("CMYK", (1, 1), tuple(round(v * 2.55) for v in q)), t).getpixel((0, 0))
+    return de2000_lab((L / 2.55, a - 128, b - 128), munsell_to_lab50(s))
+
+
 def cmyk(hex_, _cache={}):
     """Japan Color 2011 Coated での CMYK（%）。プロファイルは配れないので、場所を WAIRO_ICC で渡す"""
     if "t" not in _cache:
         from PIL import ImageCms
-        prof = os.environ.get("WAIRO_ICC", str(HERE.parent / "research/data/JapanColor2011Coated.icc"))
-        _cache["t"] = ImageCms.buildTransform(ImageCms.createProfile("sRGB"), prof, "RGB", "CMYK",
+        _cache["t"] = ImageCms.buildTransform(ImageCms.createProfile("sRGB"), _icc(), "RGB", "CMYK",
                                               renderingIntent=1, flags=0x2000)
     from PIL import Image, ImageCms
     im = Image.new("RGB", (1, 1), tuple(int(hex_[i:i + 2], 16) for i in (1, 3, 5)))
