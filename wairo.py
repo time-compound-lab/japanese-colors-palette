@@ -229,6 +229,11 @@ def worst_contrast(a, b):
     return min((contrast(see(a, v), see(b, v)), v) for v in VISIONS)
 
 
+def floor1(x):
+    """比を小数第一位まで書く。線（4.5・3）をまたいで繰り上がらないように、切り捨てる"""
+    return f"{math.floor(x * 10 + 1e-9) / 10:.1f}"
+
+
 def cmyk(hex_, _cache={}):
     """Japan Color 2011 Coated での CMYK（%）。プロファイルは配れないので、場所を WAIRO_ICC で渡す"""
     if "t" not in _cache:
